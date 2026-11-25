@@ -12,6 +12,7 @@ services:
       dockerfile: Dockerfile_demo
     container_name: las
     restart: unless-stopped
+    shm_size: "1gb"
     ports:
       # - "15432:5432"
       - "3000:3000"
