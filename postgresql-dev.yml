@@ -3,13 +3,37 @@ services:
     image: postgres:18.4-trixie
     container_name: las-postgres
     ports:
-      - "15432:5432"
+      - "127.0.0.1:15432:5432"
     environment:
-      POSTGRES_USER: las_user
-      POSTGRES_PASSWORD: "las_passwd"
-      POSTGRES_DB: las
+      POSTGRES_USER: ${POSTGRES_USER:-las_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-las_passwd}
+      POSTGRES_DB: ${POSTGRES_DB:-las}
     restart: unless-stopped
-    # command: postgres -c shared_preload_libraries=pg_cron -c cron.database_name=las
+    mem_limit: 512m
+    cpus: 1.0
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=40
+      - -c
+      - wal_buffers=4MB
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - min_wal_size=64MB
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-las_user} -d ${POSTGRES_DB:-las}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     volumes:
       - postgres_data:/var/lib/postgresql
       - postgres_logs:/var/log/postgres
