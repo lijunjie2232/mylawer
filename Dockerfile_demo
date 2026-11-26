@@ -7,7 +7,7 @@ FROM node:24.15.0-bookworm-slim AS js-builder
 
 # Install git only for cloning
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get install -y git ca-certificates libgtk-3-0 libgtk-3-dev packagekit-gtk3-module \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
