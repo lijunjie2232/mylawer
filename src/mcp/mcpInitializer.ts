@@ -34,7 +34,7 @@ async function doInitializeMCPServers(): Promise<void> {
       scriptPath: path.join(__dirname, '../../third/webmcp', 'src/MCPServerWrapper.js'),
       config: {
         command: 'node',
-        args: ['src/MCPServerWrapper.js'],
+        args: ['--max-old-space-size=256', 'src/MCPServerWrapper.js'],
         cwd: path.join(__dirname, '../../third/webmcp')
       }
     },
@@ -44,7 +44,7 @@ async function doInitializeMCPServers(): Promise<void> {
       scriptPath: path.join(__dirname, '../../third/legal-mcp/js_legal', 'build/index.js'),
       config: {
         command: 'node',
-        args: ['build/index.js'],
+        args: ['--max-old-space-size=256', 'build/index.js'],
         cwd: path.join(__dirname, '../../third/legal-mcp/js_legal')
       }
     }
