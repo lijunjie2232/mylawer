@@ -1,4 +1,5 @@
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
+import pg from 'pg';
 import { config } from '../config/environment.js';
 import { Logger } from '../utils/logger.js';
 
@@ -9,6 +10,7 @@ import { Logger } from '../utils/logger.js';
 export class PostgresMemoryManager {
   private static instance: PostgresMemoryManager;
   private checkpointer: PostgresSaver | null = null;
+  private pool: pg.Pool | null = null;
   private initPromise: Promise<PostgresSaver> | null = null;
 
   private constructor() {}
@@ -40,13 +42,24 @@ export class PostgresMemoryManager {
   private async initializeCheckpointer(): Promise<PostgresSaver> {
     Logger.info('Initializing PostgresSaver with DATABASE_URL...');
     try {
-      const checkpointer = PostgresSaver.fromConnString(config.database.url);
+      this.pool = new pg.Pool({
+        connectionString: config.database.url,
+        max: Number(process.env.CHECKPOINT_POOL_MAX) || 5,
+        min: 0,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 10000,
+      });
+      const checkpointer = new PostgresSaver(this.pool);
       Logger.info('Setting up PostgresSaver schema...');
       await checkpointer.setup();
       this.checkpointer = checkpointer;
       Logger.info('PostgresSaver schema setup completed');
       return checkpointer;
     } catch (error) {
+      if (this.pool) {
+        await this.pool.end().catch(() => {});
+        this.pool = null;
+      }
       Logger.error('Failed to initialize PostgresSaver', { error: (error as Error).message });
       throw error;
     }
@@ -56,7 +69,11 @@ export class PostgresMemoryManager {
    * リソースを解放
    */
   public async close(): Promise<void> {
-    // Note: PostgresSaver may not have an explicit close if it uses a shared pool, 
-    // but we check for any cleanup needs
+    this.checkpointer = null;
+    this.initPromise = null;
+    if (this.pool) {
+      await this.pool.end();
+      this.pool = null;
+    }
   }
 }

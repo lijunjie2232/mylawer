@@ -245,9 +245,10 @@ export class MemorySaverManager {
    * 启动定期清理定时器
    */
   private startCleanupTimer(): void {
-    setInterval(() => {
+    const timer = setInterval(() => {
       this.cleanupExpiredSessions();
     }, this.cleanupInterval);
+    timer.unref();
   }
 
   /**

@@ -5,6 +5,7 @@ import { Logger } from './utils/logger.js';
 import { config } from './config/environment.js';
 import { Server } from './server.js';
 import { DatabaseService } from './services/databaseService.js';
+import { PostgresMemoryManager } from './memory/postgresMemoryManager.js';
 import * as readline from 'readline';
 import { cleanupMCPServers } from './mcp/mcpInitializer.js';
 
@@ -223,6 +224,7 @@ async function shutdown(signal: string) {
     Logger.error('シャットダウン中のクリーンアップに失敗しました', { error: (error as Error).message });
   }
   try {
+    await PostgresMemoryManager.getInstance().close();
     await DatabaseService.disconnect();
   } catch (error) {
     Logger.error('データベース切断に失敗しました', { error: (error as Error).message });
