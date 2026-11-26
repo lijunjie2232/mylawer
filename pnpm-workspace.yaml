@@ -7,8 +7,10 @@ packages:
 onlyBuiltDependencies:
   - '@prisma/engines'
   - '@scarf/scarf'
-  - better-sqlite3
   - esbuild
   - prisma
   - puppeteer
   - unrs-resolver
+
+ignoredBuiltDependencies:
+  - better-sqlite3
