@@ -211,8 +211,15 @@ export class Server {
 
     Logger.info(`Serving frontend from: ${frontendDistPath}`);
 
-    // フロントエンド静的ファイルを提供する
-    this.app.use(express.static(frontendDistPath));
+    // フロントエンド静的ファイルを提供する（ハッシュ付きアセットは長期キャッシュ）
+    this.app.use('/assets', express.static(path.join(frontendDistPath, 'assets'), {
+      maxAge: '7d',
+      immutable: true,
+    }));
+    this.app.use(express.static(frontendDistPath, {
+      etag: true,
+      maxAge: 0,
+    }));
 
     // API 情報ルート（後に移動）
     this.app.get('/api/info', (req: Request, res: Response) => {
