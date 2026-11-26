@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
 
-// 環境変数を読み込む
-dotenv.config();
+// 環境変数を読み込む（DOTENV_CONFIG_PATH が指定されていれば優先使用）
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH || '.env' });
 
 // 環境変数検証スキーマ
 const envSchema = z.object({
