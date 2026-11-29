@@ -1,16 +1,16 @@
 ---
 title: Manual Installation
-description: Step-by-step guide to installing Law Assistant for development.
+description: Step-by-step guide to installing Law Assistant for local development and native deployment.
 ---
 
-This guide covers the manual installation of Law Assistant on your local machine. This is recommended for developers who want to modify the source code or contribute to the project.
+This guide covers installing Law Assistant directly on your machine for development or native production deployment.
 
 ## Prerequisites
 
 - **Node.js**: v20 or higher (v24 recommended).
-- **pnpm**: v9 or higher.
-- **PostgreSQL**: A running instance (local or remote).
-- **Git**: To clone the repository.
+- **pnpm**: v10 (v9+ supported; workspace uses `pnpm@10.29.2`).
+- **PostgreSQL**: v16+ running instance (or use the bundled `postgresql-dev.yml` Docker service).
+- **Git**: To clone the repository and submodules.
 
 ## Installation Steps
 
@@ -38,33 +38,38 @@ Copy the example environment file and edit it:
 cp .env.example .env
 ```
 
-Ensure `DATABASE_URL` points to your PostgreSQL instance:
+Ensure `DATABASE_URL` points to your PostgreSQL instance (e.g., port `15432` if using `postgresql-dev.yml`):
 
 ```bash
-DATABASE_URL="postgresql://user:password@localhost:5432/law_assistant"
+DATABASE_URL="postgresql://las_user:las_passwd@localhost:15432/las?schema=public"
 ```
+
+You can also load a custom env file (such as `.env.prod`) by setting `DOTENV_CONFIG_PATH=.env.prod`.
 
 ### 4. Database Setup
 
-Generate the Prisma client and run the migrations to create the tables:
+Generate the Prisma client, apply migrations, and create the default admin account:
 
 ```bash
 pnpm db:generate
-pnpm db:migrate:dev
+pnpm db:migrate:dev    # or pnpm db:migrate:deploy in production
+pnpm db:init-admin
 ```
 
-### 5. Build the Project
-
-You need to build the frontend and the MCP servers before running the main application.
+### 5. Build Frontend & MCP Servers
 
 ```bash
 # Build frontend
-cd frontend && pnpm build && cd ..
+pnpm build:frontend
 
-# Build legal-mcp (js_legal)
+# Build legal-mcp (Node.js/TypeScript implementation)
 cd third/legal-mcp/js_legal && pnpm install && pnpm build && cd ../../..
+cp -n third/legal-mcp/config.example.yaml third/legal-mcp/config.yaml
 
-# Build main application
+# Sync Camoufox browser binary for webmcp (no TS build needed; runs src/MCPServerWrapper.js directly)
+cd third/webmcp && pnpm install && pnpm binary:sync && cd ../..
+
+# Build main backend application
 pnpm build
 ```
 
@@ -72,29 +77,35 @@ pnpm build
 
 ### Development Mode
 
-Run the server with hot-reload:
-
 ```bash
+# Backend + Vite frontend dev server (recommended)
+pnpm dev:full
+
+# Backend + frontend watch build
+pnpm dev
+
+# Backend only with hot-reload
 pnpm dev:server
 ```
 
 ### Production Mode
 
-Build and start the compiled server:
-
 ```bash
-node dist/server.js --server
+pnpm build
+pnpm start:server
+# Equivalent to: node dist/index.js --server
 ```
 
 ## Troubleshooting
 
 ### MCP Server Not Connecting
 
-If the `legal-mcp` or `webmcp` servers fail to start, ensure you have run the build commands in their respective directories (`third/legal-mcp/js_legal` and `third/webmcp`).
+- **`legal-mcp`**: Verify `third/legal-mcp/js_legal/build/index.js` exists (`pnpm build` inside `third/legal-mcp/js_legal`) and `third/legal-mcp/config.yaml` is present.
+- **`webmcp`**: Verify dependencies are installed in `third/webmcp` and the browser binary is synced (`pnpm binary:sync` for Camoufox, or `pnpm binary:sync:cloakbrowser` if `BROWSER_ENGINE=cloakbrowser`).
 
 ### Database Permissions
 
-Ensure the user in `DATABASE_URL` has permissions to create tables and run migrations.
+Ensure the user in `DATABASE_URL` has permissions to create tables and run migrations (both Prisma tables and LangGraph checkpoint tables).
 
 ## Next Steps
 

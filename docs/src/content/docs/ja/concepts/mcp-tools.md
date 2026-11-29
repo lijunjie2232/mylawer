@@ -1,50 +1,38 @@
 ---
-title: MCP ツールシステム
-description: 法律アシスタントにおける Model Context Protocol 統合の理解。
+title: MCP とツール
+description: 法律アシスタントにおける Model Context Protocol (MCP) サーバーの統合。
 ---
 
-法律アシスタントは、AI エージェントに外部機能を提供するために **Model Context Protocol (MCP)** を使用しています。ツールをメインアプリケーションから切り離すことで、システムの軽量性と拡張性を維持しています。
+法律アシスタントは **Model Context Protocol (MCP)** を採用し、AI エージェントが外部の法令データベースや検索エンジンへ標準化されたインターフェースでアクセスできるようにしています。
 
-## 現在の MCP サーバー
+## 同梱の MCP サーバー
 
-デフォルトで 2 つの主要な MCP サーバーが同梱されています：
+サーバー起動時、`src/mcp/mcpInitializer.ts` が 2 つの MCP サーバーへ `stdio` 経由で並列接続します（各子プロセスは `--max-old-space-size=256` でメモリ上限を設定）：
 
-### 1. legal-mcp (日本の法律検索)
-このサーバーは法的インテリジェンスの中核です。数千の日本の法律や規制を含む専用の検索エンジン (Elasticsearch) に接続します。
+### 1. `legal-mcp`（日本法令検索）
+- **リポジトリ**: [lijunjie2232/legal-mcp](https://github.com/lijunjie2232/legal-mcp)
+- **利用ランタイム**: `third/legal-mcp/js_legal/build/index.js`（Node.js/TypeScript 版。サブモジュール内には Python 版および Rust 版も含まれています）。
+- **利用可能ツール（5種）**:
+  - `legal-mcp_search_laws`: Kuromoji インデックス化された Elasticsearch に対し、元号・法令種別フィルター付きで日本法令を検索。
+  - `legal-mcp_get_law_by_id`: 法令 ID からメタデータと構造化条文を Markdown 形式で取得。
+  - `legal-mcp_get_raw_json_by_id`: 法令 ID から完全な生 JSON データを取得。
+  - `legal-mcp_get_cluster_status`: Elasticsearch クラスタのヘルスおよび総文書数を確認。
+  - `legal-mcp_get_index_state`: インデックスの詳細統計（文書数・容量・シャード/レプリカ数）を取得。
 
-- **`legal-mcp_search_laws`**: 法的データベースに対してセマンティック検索またはキーワード検索を実行します。
-- **`legal-mcp_get_law_by_id`**: 特定の法律の完全でフォーマットされたテキストを取得します。
-- **`legal-mcp_get_index_state`**: (管理者用) 法的データベースの統計情報を提供します。
+### 2. `webmcp`（リアルタイムウェブ検索・ページ解析）
+- **リポジトリ**: [lijunjie2232/webmcp](https://github.com/lijunjie2232/webmcp)
+- **利用ランタイム**: `third/webmcp/src/MCPServerWrapper.js`（デフォルトは **Camoufox**、`BROWSER_ENGINE=cloakbrowser` で **CloakBrowser** に切替可能）。また Rust 移植版（`third/webmcp-r`）もサブモジュールとして同梱されています。
+- **利用可能ツール（6種）**:
+  - `webmcp_search`: 単一エンジン検索（デフォルト `yahoojapan`、`google` / `bing` / `duckduckgo` 対応・自動フォールバック付き）。
+  - `webmcp_search_multiple`: 複数検索エンジンでの並列検索。
+  - `webmcp_deep_search`: 複数エンジン検索 + URL 重複排除 + 並列ページ本文解析。
+  - `webmcp_parse_url`: 指定 URL から本文（Markdown リンク保持）または PDF テキストを抽出。
+  - `webmcp_get_available_engines`: 利用可能な検索エンジン一覧を取得。
+  - `webmcp_set_language`: 検索ロケール（デフォルト `ja-JP`）を変更。
 
-### 2. webmcp (一般的なウェブインテリジェンス)
-法的データベースに回答がない場合、またはユーザーが最近の出来事やニュースについて尋ねた場合、アシスタントは `webmcp` を使用します。
+### 組み込みツール（非 MCP）
+MCP ツールに加えて、`LegalAgent` はセッション単位の添付ファイル閲覧ツール **`read_uploaded_file`**（`src/agents/attachmentTool.ts`）を自動登録します。
 
-- **`webmcp_search`**: 複数のエンジン (Google、Tavily など) を使用してインターネットを検索します。
-- **`webmcp_parse_url`**: 特定のウェブページのコンテンツを取得してクリーンアップします。
-- **`webmcp_deep_search`**: 検索を実行し、複数の結果を分析し、調査レポートを合成する高度なツール。
+## ツールフィルタリング
 
-## ツールの読み込み方法
-
-起動時に `mcpInitializer.ts` サービスが以下の処理を行います：
-1.  `third/` ディレクトリ内の設定済み MCP サーバーを特定します。
-2.  標準入出力 (Node.js 子プロセス) 経由でそれらに接続します。
-3.  マニフェストを検査して、提供されているツールを確認します。
-4.  環境変数 `ALLOWED_MCP_TOOLS` に基づいて、これらのツールを**フィルタリング**します。
-5.  それらを LangChain 互換のツールに適合させます。
-
-## なぜ MCP なのか？
-
-- **セキュリティ**: MCP サーバーは独自のプロセスで実行されます。権限 (例: ファイルシステムの読み取り専用) を制限できます。
-- **相互運用性**: コミュニティによって構築された任意の MCP サーバー (GitHub、Slack、データベースコネクタなど) を使用できます。
-- **スケーラビリティ**: 重い処理 (複雑な法律の解析など) は、メインアプリケーションのエベントループではなく、MCP サーバープロセスで行われます。
-
-## ツール管理
-
-`.env` 内の `ALLOWED_MCP_TOOLS` 変数を使用して、どのアクティブなツールを使用するかを制御できます：
-
-```bash
-# 法律検索とウェブ解析のみを許可
-ALLOWED_MCP_TOOLS=legal-mcp_search_laws,webmcp_parse_url
-```
-
-詳細なフィルタリングについては、[ツール管理ガイド](../../config/tools/) を参照してください。
+環境変数 `ALLOWED_MCP_TOOLS`（カンマまたはセミコロン区切りの `serverName_toolName` 形式）により、エージェントへ公開する MCP ツールを制限できます。詳細は [ツールフィルタリング設定](../../config/tools/) を参照してください。

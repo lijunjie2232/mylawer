@@ -1,61 +1,33 @@
 ---
 title: LINE Bot 連携
-description: 法律アシスタントを LINE Messaging API に接続する。
+description: 法律アシスタントを LINE 公式アカウントと連携する。
 ---
 
-法律アシスタントを LINE と統合することで、ユーザーはモバイルデバイスから直接法的 AI に相談できるようになります。
+法律アシスタントは `POST /webhook`（`src/handlers/lineBotHandler.ts`）を通じて LINE Messaging API とネイティブ連携します。
 
-## セットアップの概要
+## 1. LINE Developers Console の設定
 
-1.  **LINE Developers** アカウントと **Messaging API** チャネルを作成します。
-2.  **Webhook URL** を法律アシスタントのインスタンスを指すように設定します。
-3.  **Channel Secret** と **Access Token** を `.env` に追加します。
+1. [LINE Developers Console](https://developers.line.biz/console/) で **Messaging API** チャネルを作成します。
+2. **チャネルシークレット**と**チャネルアクセストークン**を取得します。
+3. **Webhook URL** に `https://your-domain.com/webhook` を設定し、「Webhook の利用」を有効化します。
 
-## 詳細な手順
+## 2. 環境変数の設定
 
-### 1. LINE Developers コンソール
-- [LINE Developers](https://developers.line.biz/) にアクセスします。
-- プロバイダーを作成し、次に Messaging API チャネルを作成します。
-- **Channel secret**: 「基本設定」タブにあります。
-- **Channel access token**: 「Messaging API」タブで発行します。
-
-### 2. 環境設定
-`.env` ファイルに以下を追加します：
+`.env`（または `.env.prod`）に認証情報を設定します：
 
 ```bash
-LINE_CHANNEL_SECRET=your_secret_here
-LINE_ACCESS_TOKEN=your_token_here
+LINE_CHANNEL_SECRET=your_channel_secret
+LINE_ACCESS_TOKEN=your_channel_access_token
 ```
 
-### 3. Webhook URL
-LINE Developers コンソールの「Messaging API」タブで：
-- **Webhook URL**: `https://your-domain.com/webhook`
-- **検証**: 「検証」ボタンをクリックして、サーバーに到達可能であることを確認します。
-- **Webhook を利用**: このトグルを有効にします。
+ローカル検証時は `ngrok http 3000` や Cloudflare Tunnel 等で公開 URL を作成してください。
 
-> **注意**: ローカル開発の場合は、**ngrok** などのツールを使用して、ローカルポート (デフォルト 3000) をインターネットに公開してください。
+## 3. 動作仕様とセキュリティ
 
-## LINE での AI 機能
-
-ユーザーが LINE でメッセージを送信すると、法律アシスタントは以下の処理を行います：
-1.  `X-Line-Signature` を検証します。
-2.  その特定の LINE ユーザー ID の会話履歴を読み込みます。
-3.  利用可能なすべての **MCP ツール** を使用してエージェントを実行します。
-4.  一連のテキストメッセージで返信します (長い回答は必要に応じて分割されます)。
-
-## コマンド
-
-ユーザーは LINE チャットで特別なコマンドを使用できます：
-- `/start` または `/help`: ウェルカムメッセージと手順を表示します。
-- `/clear`: 現在のユーザーの会話履歴をリセットします。
-- `/models`: 現在リクエストを処理している LLM を確認します。
-
-## セキュリティに関する考慮事項
-
-- **署名検証**: 法律アシスタントは、Webhook エンドポイントへの不正アクセスを防ぐために、LINE からのすべてのリクエストを自動的に検証します。
-- **データプライバシー**: LINE のチャット履歴は、LINE ユーザー ID でリンクされた、ウェブ UI セッションとは別の PostgreSQL データベースに保存されます。
-
-## 次のステップ
-
-- [Docker デプロイ](../../deployment/docker/) について学ぶ。
-- [MCP ツールシステム](../../concepts/mcp-tools/) を確認する。
+- **署名検証**: すべての `POST /webhook` リクエストに対し、`@line/bot-sdk` の `validateSignature` を用いて生ボディの HMAC-SHA256 署名（`x-line-signature`）を検証します。
+- **非同期応答**: LINE プラットフォームへ即座に `200 OK` を返却し、エージェント処理は非同期で実行します。
+- **対応イベント**:
+  - `message`（テキストメッセージ）: ユーザー/グループ/ルーム単位の永続セッション（`line_<targetId>`）を維持し、1対1チャットでは最大 60 秒のローディングアニメーションを表示しながら `LegalAgent` で回答を生成します。
+  - `follow`: 日本語のウェルカムメッセージを返却します。
+  - `unfollow` / `postback`: 受信およびログ記録を行います。
+- **長文対策・フォールバック**: 4,500 文字を超える回答は LINE の文字数制限に合わせて切り詰めます。回答生成中に `replyToken` が期限切れになった場合は、`replyMessage` から `pushMessage` へ自動フォールバックします。

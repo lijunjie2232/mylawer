@@ -1,70 +1,48 @@
 ---
-title: CLI Mode
-description: Using Law Assistant from the command line.
+title: Command Line Interface (CLI)
+description: Using Law Assistant from your terminal.
 ---
 
-The CLI (Command Line Interface) is ideal for developers, automation scripts, and quick queries without a browser.
+Law Assistant includes a built-in CLI (`src/index.ts`, binary `law-assistant` -> `dist/index.js`) for interactive legal Q&A or single-shot queries.
 
-## Basic Usage
-
-### Interactive Mode
-
-Start a persistent session where you can ask multiple questions:
+## Available Flags
 
 ```bash
-pnpm cli
+node dist/index.js --help      # or -h : Show usage help
+node dist/index.js --server    # or -s : Start HTTP & LINE Bot server mode
 ```
 
-Once started, just type your question and hit Enter. Type `exit` or press `Ctrl+C` to quit.
+> Any unrecognized `-*` flag exits with status code `1`.
 
-### Single Query Mode
+## Interactive Mode
 
-Ask a question directly as an argument:
+Start an interactive REPL session:
 
 ```bash
-pnpm cli "What are the rules for overtime pay in Japan?"
+pnpm build && pnpm start
+# or during development:
+pnpm exec tsx src/index.ts
 ```
 
-## Advanced Features
+Inside the interactive prompt:
+- Type any Japanese or English legal question and press Enter.
+- Type `help` to show CLI commands.
+- Type `quit` or `exit` to exit cleanly.
 
-### Piping and Redirection
+## Single-Shot Query Mode
 
-You can pipe questions from other commands or files:
+Pass your question directly as positional arguments:
 
 ```bash
-# Ask from a text file
-cat question.txt | pnpm cli
-
-# Save response to a file
-pnpm cli "Summarize the Civil Code Article 1" > summary.txt
+node dist/index.js "日本の民法における時効の期間について教えてください"
 ```
 
-### JSON Output
+The agent connects to MCP servers, runs the query, prints the response to stdout, and exits.
 
-For automation, you might want structured data:
+## Using a Custom Environment File
+
+You can load an alternate `.env` file (such as `.env.prod`) via `DOTENV_CONFIG_PATH`:
 
 ```bash
-pnpm cli "Query" --json
+DOTENV_CONFIG_PATH=.env.prod node dist/index.js "労働基準法の解雇予告について"
 ```
-
-## Configuration for CLI
-
-The CLI uses the same `.env` configuration as the main server. Ensure `LLM_API_KEY` and `DATABASE_URL` are set.
-
-The CLI also respects `ALLOWED_MCP_TOOLS`. If you want to disable specific tools for CLI sessions, you can use a separate `.env.cli` file:
-
-```bash
-# Run CLI with a specific environment file
-DOTENV_CONFIG_PATH=.env.cli pnpm cli
-```
-
-## Use Cases
-
-- **CI/CD Integration**: Automatically check legal compliance in documentation.
-- **Local Research**: Fast lookup of law IDs and text.
-- **Data Scraping**: Batch process multiple legal scenarios and save results.
-
-## Next Steps
-
-- Learn about [LINE Bot Integration](../../guides/line-bot/).
-- See the [Full Environment Reference](../../config/environment/).

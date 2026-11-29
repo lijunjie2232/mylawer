@@ -1,59 +1,36 @@
 ---
-title: セキュリティと認証
-description: 法律アシスタントのデプロイメントを保護する。
+title: セキュリティベストプラクティス
+description: JWT 認証、CORS、Webhook 署名検証、および添付ファイル保護。
 ---
 
-セキュリティは法律アシスタントの最優先事項です。法的データと AI セッションを安全に保つために、複数の保護レイヤーを実装しています。
+## 1. JWT 認証と RBAC
 
-## 認証システム
+- **HS256 JWT**: `/api/user/login` および `/api/admin/login` で `JWT_SECRET`（16文字以上必須）を用いて署名発行されます。
+- **ロール制御**: `USER` と `ADMIN` をサポート。管理者ルート（`/api/admin/*`）は `authenticateToken` + `authorizeRole('ADMIN')` を強制し、最後の管理者の削除を禁止します。
+- **本番起動時の警告**: `NODE_ENV=production` 時、`JWT_SECRET` が既定値のまま、または `DEFAULT_ADMIN_PASSWORD` が `Admin123!@#` のままの場合、`src/config/environment.ts` が `[SECURITY]` 警告を出力します。
 
-法律アシスタントは、ステートレスな認証のために **JSON Web Tokens (JWT)** を使用しています。
+## 2. CORS 設定
 
-### ユーザーロール
-1.  **一般ユーザー (User)**: セッションの作成、AI とのチャット、および自身の履歴管理が可能です。
-2.  **管理者 (Admin)**: すべてのユーザーの管理、システム統計の表示、およびグローバル設定の構成が可能です。
+環境変数 `CORS_ORIGIN`（カンマ区切り）で許可オリジンを制御します（`src/server.ts`）：
 
-### 設定
-これらは `.env` で設定します：
-- **`JWT_SECRET`**: トークンの署名に使用される、強力でユニークな文字列。決して共有しないでください。
-- **`JWT_EXPIRES_IN`**: セッションの有効期間 (デフォルト 24 時間)。
-
-## 初期管理者のセットアップ
-
-アプリケーションを最初に実行したとき、`INIT_ADMIN=true` が設定されていると、デフォルトの管理者が作成されます。
-
-- **デフォルトメール**: `admin@example.com`
-- **デフォルトパスワード**: `Admin123!@#`
-
-**必要なアクション**: 初回ログイン後、ウェブ UI のプロファイルセクションからすぐに管理者のパスワードを変更してください。
-
-## CORS とネットワークセキュリティ
-
-### Cross-Origin Resource Sharing (CORS)
-開発環境では、サーバーはすべてのオリジンからのリクエストを許可します。本番環境では、特定のフロントエンドドメインに制限する必要があります。
-
-```typescript
-// src/server.ts での設定例
-if (config.app.env === 'production') {
-  app.use(cors({ origin: 'https://your-legal-app.com' }));
-}
+```ts
+const corsOrigin = config.app.corsOrigin;
+this.app.use(cors(corsOrigin ? { origin: corsOrigin.split(',').map(o => o.trim()) } : {}));
 ```
 
-### LINE 署名検証
-LINE Bot 統合では、LINE からのすべてのリクエストが `LINE_CHANNEL_SECRET` に対して検証されます。これにより、権限のない第三者が AI をトリガーしたり、Webhook エンドポイント経由でチャットデータにアクセスしたりするのを防ぎます。
+本番環境では必ず明示的なオリジン（例: `CORS_ORIGIN=https://your-domain.com`）を設定してください。
 
-## データ暗号化
+## 3. LINE Webhook 署名検証
 
-- **パスワード**: モダンな暗号アルゴリズムを使用してハッシュ化された文字列として保存されます。プレーンテキストのパスワードは保存しません。
-- **トークン**: LLM プロバイダーの機密性の高い API キーは、環境変数からメモリに保存され、ログに記録されたり UI に公開されたりすることはありません。
+`POST /webhook` は `lineSignatureMiddleware`（`@line/bot-sdk` の `validateSignature`）により生リクエストボディ（`req.rawBody`）と `LINE_CHANNEL_SECRET` で `x-line-signature` を検証し、不正なリクエストを拒否します。
 
-## ベストプラクティス
+## 4. ファイル添付の安全性 (`src/attachments/`)
 
-1.  **HTTPS**: 本番環境では、必ず SSL/TLS プロキシ (Nginx や Caddy など) の背後で法律アシスタントを実行してください。
-2.  **環境の分離**: 開発用と本番用で異なる `.env` ファイルを使用してください。
-3.  **監査ログ**: `LOG_LEVEL=info` の出力を監視して、ログインや管理アクションを追跡してください。
+- `Content-Type: application/octet-stream` 以外（`415`）、サイズ上限超過（`ATTACHMENT_MAX_FILE_BYTES`, デフォルト 10 MiB, `413`）、メッセージあたり件数上限超過（`ATTACHMENT_MAX_FILES_PER_MESSAGE`, デフォルト 5 件）を拒否します。
+- バイナリ拡張子/マジックバイトおよび埋め込みテキストのないスキャン PDF を拒否（`415`）します。
+- ファイル名をサニタイズし、SHA-256 コンテンツアドレス配下に読み取り専用（`0o400`）で保存。`read_uploaded_file` は当該セッションで受理されたファイルのみ閲覧可能です。
+- 添付内容は `<attached-file>` タグで隔離し、システムプロンプト側でプロンプトインジェクション防御を行います。
 
-## 次のステップ
+## 5. ログと機密情報マスキング
 
-- [API リファレンス](../../reference/api/) を探索する。
-- [LLM プロバイダー](../../config/llm/) について学ぶ。
+`src/utils/logger.ts` は `api_key`, `token`, `secret`, `password`, `auth`, `url` 等のキーや機密パターン（`sk-...`, `eyJ...`, `postgresql://...`）を JSON ログ出力時に自動マスクします。本番では `LOG_LEVEL=info` の設定を推奨します。

@@ -1,67 +1,59 @@
 ---
-title: Docker デプロイ
-description: Docker と Docker Compose を使用した法律アシスタントのデプロイ。
+title: Docker および本番デプロイ
+description: Docker Compose またはネイティブ Node.js + PostgreSQL によるデプロイ構成。
 ---
 
-法律アシスタントを本番環境にデプロイするには、Docker を使用することをお勧めします。これにより、Node.js サーバー、PostgreSQL、および同梱されているすべての MCP サーバーに対して一貫した環境が保証されます。
+法律アシスタントは環境に合わせて 3 つのデプロイ方式に対応しています。
 
-## 単一コンテナ戦略
+## 1. オールインワン Docker デモ (`docker-compose-demo.yaml`)
 
-シンプルにするために、アプリケーションとデータベースを統一して実行する（コンテナ内で `supervisord` によって管理される）「オールインワン」の Docker セットアップを提供しています。
+`Dockerfile_demo`（`postgres:18.4-trixie` + Node.js 24 + `supervisord`）により、PostgreSQL と Node.js アプリを 1 コンテナ（`las`）で起動します。
 
-### `docker-compose-demo.yaml` の使用
-
-これがほとんどのユーザーに推奨される方法です。
-
-1.  **リポジトリをクローンする**:
-    ```bash
-    git clone https://github.com/lijunjie2232/mylawer.git
-    cd mylawer
-    ```
-
-2.  **環境設定**:
-    `docker-compose-demo.yaml` を開き、以下のプレースホルダーを記入します：
-    - `LLM_API_KEY`: プロバイダーのキー。
-    - `LLM_BASE_URL`: (任意) カスタムエンドポイント。
-    - `POSTGRES_PASSWORD`: 内部データベース用の安全なパスワード。
-    - `JWT_SECRET`: 長いランダムな文字列。
-
-3.  **起動**:
-    ```bash
-    docker-compose -f docker-compose-demo.yaml up -d --build
-    ```
-
-## 永続化
-
-デフォルトでは、デモの Compose ファイルは PostgreSQL 用のボリュームを作成します。これにより、コンテナを再起動してもチャット履歴やユーザーアカウントが保持されます。
-
-```yaml
-# docker-compose-demo.yaml 内
-volumes:
-  postgres_data:
-    driver: local
-```
-
-## 高度なデプロイ
-
-すでに PostgreSQL インスタンスがあり、アプリケーションのみを Docker で実行したい場合：
-
-1.  `Dockerfile_demo` を変更して、PostgreSQL のインストール手順を削除します。
-2.  `DATABASE_URL` を外部インスタンスに設定します。
-3.  アプリケーションコンテナがデータベースにネットワーク経由で到達できることを確認します。
-
-## トラブルシューティング
-
-### ログ
-コンテナ内のすべてのプロセス (App, Postgres, MCP サーバー) の状態を確認します：
 ```bash
-docker logs -f las
+cp .env.example .env
+# .env に LLM_API_KEY, JWT_SECRET, POSTGRES_PASSWORD 等を設定
+docker compose -f docker-compose-demo.yaml up -d --build
 ```
 
-### データベースの初期化
-初回実行時、コンテナは `RUN_MIGRATIONS=true` および `INIT_ADMIN=true` を実行します。これらが失敗した場合は、`DATABASE_URL` を確認し、PostgreSQL プロセスが正常に開始されていることを確認してください。
+- `.env` から `${VAR}` 展開で環境変数を読み込み、ポート `3000` を公開します。
+- `webmcp` のヘッドレスブラウザ安定動作のため `shm_size: "1gb"` を確保しています。
+- **永続化の注意**: `docker-compose-demo.yaml` の `volumes:` セクションはデモ用途のためデフォルトでコメントアウトされています。データを永続化する場合は `postgres_data` と `postgres_logs` のコメントを解除してください。
+- **MCP フィルターの注意**: `docker-compose-demo.yaml` では `ALLOWED_MCP_TOOLS` が compose ファイル内に明示指定されているため、変更する場合は compose ファイル側を編集してください。
 
-## 次のステップ
+## 2. アプリ・DB 分離構成 (`docker-compose.yaml`)
 
-- [セキュリティと認証チェックリスト](../../deployment/security/) を確認する。
-- [API リファレンス](../../reference/api/) を探索する。
+アプリケーション（`las-app`, `Dockerfile`）と PostgreSQL（`las-sql`）を専用ブリッジネットワーク（`las-net`）上の別コンテナとして起動し、`postgres_data` / `postgres_logs` ボリュームで永続化します：
+
+```bash
+docker compose up -d --build
+```
+
+- `.env.prod` を `/app/.env` として、また `./third/legal-mcp/config.yaml` をコンテナへマウントします。
+- `.env.prod` の `DATABASE_URL` がサービス名 `sql`（例: `postgresql://las_user:las_passwd@sql:5432/las?schema=public`）を指していること、および `ports` と `PORT` が一致していることを確認してください。
+
+## 3. ネイティブ Node.js + リソース最適化 Docker PostgreSQL (`postgresql-dev.yml`)
+
+単一マシンで省メモリかつ高速に運用する場合（ホスト側の Node.js 24 と `~/.cache/camoufox` キャッシュを直接利用）に推奨される構成です：
+
+```bash
+# 1. リソース制限付き PostgreSQL を 127.0.0.1:15432 で起動
+docker compose --env-file .env.prod -f postgresql-dev.yml up -d --wait
+
+# 2. マイグレーションおよび初期管理者作成
+DOTENV_CONFIG_PATH=.env.prod pnpm db:migrate:deploy
+DOTENV_CONFIG_PATH=.env.prod pnpm db:init-admin
+
+# 3. ビルドおよびヒープ上限付きで起動
+pnpm db:generate && pnpm build && pnpm build:frontend
+DOTENV_CONFIG_PATH=.env.prod node --max-old-space-size=512 --optimize-for-size dist/index.js --server
+```
+
+`postgresql-dev.yml` は PostgreSQL を `512m` RAM / `1.0` CPU（`shared_buffers=128MB`, `max_connections=40`, `work_mem=4MB`）に制限し、`127.0.0.1:15432` のみにバインドします。`systemd` ユーザーサービス（`MemoryHigh=768M`, `MemoryMax=1536M`, `CPUQuota=200%`）と組み合わせることで自動再起動と安定運用が可能です。
+
+## 監視とログ確認
+
+```bash
+docker logs -f las            # オールインワンデモ
+docker logs -f las-postgres   # PostgreSQL コンテナ
+curl http://localhost:3000/health
+```

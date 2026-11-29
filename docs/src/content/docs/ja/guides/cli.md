@@ -1,70 +1,46 @@
 ---
-title: CLI モード
-description: コマンドラインから法律アシスタントを使用する。
+title: コマンドラインインターフェース (CLI)
+description: ターミナルから法律アシスタントを操作する。
 ---
 
-CLI (Command Line Interface) は、開発者、自動化スクリプト、およびブラウザを使わずに素早くクエリを実行したい場合に最適です。
+法律アシスタントには、対話型 REPL と単発クエリ実行に対応した CLI（`src/index.ts`、バイナリ `law-assistant` → `dist/index.js`）が組み込まれています。
 
-## 基本的な使い方
-
-### インタラクティブモード
-
-複数の質問ができる永続的なセッションを開始します：
+## 利用可能なフラグ
 
 ```bash
-pnpm cli
+node dist/index.js --help      # または -h : ヘルプを表示
+node dist/index.js --server    # または -s : HTTP & LINE Bot サーバーモードで起動
 ```
 
-起動したら、質問を入力して Enter キーを押すだけです。終了するには `exit` と入力するか、`Ctrl+C` を押します。
+> 上記以外の未知の `-*` フラグを指定すると終了コード `1` で終了します。
 
-### 単一クエリモード
+## 対話モード
 
-引数として直接質問を渡します：
+対話型プロンプトを起動します：
 
 ```bash
-pnpm cli "日本における残業代のルールは何ですか？"
+pnpm build && pnpm start
+# 開発時:
+pnpm exec tsx src/index.ts
 ```
 
-## 高度な機能
+プロンプト内では以下が利用できます：
+- 法律に関する質問を入力して Enter で回答を取得
+- `help` で使い方を表示
+- `quit` または `exit` で終了
 
-### パイプとリダイレクト
+## 単発クエリモード
 
-他のコマンドやファイルから質問をパイプすることができます：
+位置引数として質問を直接渡すことで、1 回限りのクエリを実行して標準出力へ回答を出力します：
 
 ```bash
-# テキストファイルから質問する
-cat question.txt | pnpm cli
-
-# 回答をファイルに保存する
-pnpm cli "民法第1条を要約してください" > summary.txt
+node dist/index.js "日本の民法における時効の期間について教えてください"
 ```
 
-### JSON 出力
+## 環境変数ファイルの指定
 
-自動化のために、構造化されたデータが必要な場合があります：
+`DOTENV_CONFIG_PATH` を指定すると、`.env` 以外の設定ファイル（`.env.prod` 等）を読み込んで実行できます：
 
 ```bash
-pnpm cli "クエリ" --json
+DOTENV_CONFIG_PATH=.env.prod node dist/index.js "労働基準法の解雇予告について"
 ```
-
-## CLI の設定
-
-CLI はメインサーバーと同じ `.env` 設定を使用します。`LLM_API_KEY` と `DATABASE_URL` が設定されていることを確認してください。
-
-また、CLI も `ALLOWED_MCP_TOOLS` を尊重します。CLI セッションで特定のツールを無効にしたい場合は、別の `.env.cli` ファイルを使用できます：
-
-```bash
-# 特定の環境ファイルで CLI を実行
-DOTENV_CONFIG_PATH=.env.cli pnpm cli
-```
-
-## ユースケース
-
-- **CI/CD 統合**: ドキュメント内の法的コンプライアンスを自動的にチェック。
-- **ローカルリサーチ**: 法律 ID やテキストの素早い検索。
-- **データスクレイピング**: 複数の法的シナリオを一括処理し、結果を保存。
-
-## 次のステップ
-
-- [LINE Bot 連携](../../guides/line-bot/) について学ぶ。
-- [完全な環境変数リファレンス](../../config/environment/) を確認する。

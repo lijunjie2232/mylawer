@@ -70,11 +70,10 @@ lastUpdated: 2026-03-11
 
 ```javascript
 starlight({
-  title: '法律アシスタント',
-  tagline: 'インテリジェントな法的コンサルティングアシスタント',
-  social: {
-    github: 'https://github.com/your-repo/law_assistant'
-  }
+  title: 'Law Assistant',
+  social: [
+    { icon: 'github', label: 'GitHub', href: 'https://github.com/lijunjie2232/mylawer' }
+  ]
 })
 ```
 
@@ -131,4 +130,4 @@ docker run -p 80:80 law-assistant-docs
 
 ## 🤝 コントリビューション
 
-ドキュメントの改善については、[メインのリポジトリ](https://github.com/your-repo/law_assistant) で Issue や PR をお送りください。
+ドキュメントの改善については、[メインのリポジトリ](https://github.com/lijunjie2232/mylawer) で Issue や PR をお送りください。

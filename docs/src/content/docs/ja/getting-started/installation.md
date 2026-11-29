@@ -1,20 +1,20 @@
 ---
 title: 手動インストール
-description: 開発のための法律アシスタントの手動インストールガイド。
+description: ローカル開発およびネイティブデプロイのための法律アシスタント手動インストールガイド。
 ---
 
-このガイドでは、ローカルマシンに法律アシスタントを手動でインストールする手順を説明します。これは、ソースコードを変更したり、プロジェクトに貢献したりしたい開発者に推奨されます。
+このガイドでは、ローカルマシン上で法律アシスタントを手動インストールして開発・本番運用する手順を説明します。
 
 ## 前提条件
 
-- **Node.js**: v20 以上 (v24 推奨)。
-- **pnpm**: v9 以上。
-- **PostgreSQL**: 稼働中のインスタンス (ローカルまたはリモート)。
-- **Git**: リポジトリのクローン用。
+- **Node.js**: v20 以上（v24 推奨）。
+- **pnpm**: v10（v9 以上対応、ワークスペースでは `pnpm@10.29.2` を指定）。
+- **PostgreSQL**: v16 以上の稼働中インスタンス（同梱の `postgresql-dev.yml` を利用可能）。
+- **Git**: リポジトリおよびサブモジュールのクローン用。
 
 ## インストールステップ
 
-### 1. リポジトリをクローンする
+### 1. リポジトリのクローン
 
 ```bash
 git clone https://github.com/lijunjie2232/mylawer.git
@@ -22,9 +22,9 @@ cd mylawer
 git submodule update --init --recursive
 ```
 
-### 2. 依存関係をインストールする
+### 2. 依存関係のインストール
 
-法律アシスタントは pnpm ワークスペースを使用して、バックエンド、フロントエンド、および MCP サーバーを管理しています。
+法律アシスタントは pnpm ワークスペースでバックエンド・フロントエンド・MCP サーバーを管理しています。
 
 ```bash
 pnpm install
@@ -32,39 +32,44 @@ pnpm install
 
 ### 3. 環境設定
 
-環境変数のサンプルファイルをコピーして編集します：
+サンプルの環境変数ファイルをコピーして編集します：
 
 ```bash
 cp .env.example .env
 ```
 
-`DATABASE_URL` が PostgreSQL インスタンスを指していることを確認してください：
+`DATABASE_URL` が PostgreSQL インスタンスを指していることを確認してください（`postgresql-dev.yml` を使用する場合はポート `15432`）：
 
 ```bash
-DATABASE_URL="postgresql://user:password@localhost:5432/law_assistant"
+DATABASE_URL="postgresql://las_user:las_passwd@localhost:15432/las?schema=public"
 ```
+
+`.env.prod` など別ファイルを読み込む場合は `DOTENV_CONFIG_PATH=.env.prod` を指定できます。
 
 ### 4. データベースのセットアップ
 
-Prisma クライアントを生成し、マイグレーションを実行してテーブルを作成します：
+Prisma クライアントを生成し、マイグレーションおよび初期管理者アカウントを作成します：
 
 ```bash
 pnpm db:generate
-pnpm db:migrate
+pnpm db:migrate:dev    # 本番環境では pnpm db:migrate:deploy
+pnpm db:init-admin
 ```
 
-### 5. プロジェクトのビルド
-
-メインアプリケーションを実行する前に、フロントエンドと MCP サーバーをビルドする必要があります。
+### 5. フロントエンドおよび MCP サーバーのビルド
 
 ```bash
 # フロントエンドのビルド
-cd frontend && pnpm build && cd ..
+pnpm build:frontend
 
-# legal-mcp (js_legal) のビルド
+# legal-mcp (Node.js/TypeScript 版) のビルドと設定配置
 cd third/legal-mcp/js_legal && pnpm install && pnpm build && cd ../../..
+cp -n third/legal-mcp/config.example.yaml third/legal-mcp/config.yaml
 
-# メインアプリケーションのビルド
+# webmcp の Camoufox ブラウザバイナリ同期（src/MCPServerWrapper.js を直接実行するためビルド不要）
+cd third/webmcp && pnpm install && pnpm binary:sync && cd ../..
+
+# メインバックエンドのビルド
 pnpm build
 ```
 
@@ -72,30 +77,35 @@ pnpm build
 
 ### 開発モード
 
-ホットリロードを有効にしてサーバーを実行します：
-
 ```bash
+# バックエンド + Vite フロントエンド開発サーバー（推奨）
+pnpm dev:full
+
+# バックエンド + フロントエンドのウォッチビルド
+pnpm dev
+
+# バックエンドのみホットリロード起動
 pnpm dev:server
 ```
 
 ### 本番モード
 
-コンパイルされたサーバーをビルドして起動します：
-
 ```bash
 pnpm build
 pnpm start:server
+# node dist/index.js --server と同等
 ```
 
 ## トラブルシューティング
 
 ### MCP サーバーが接続されない
 
-`legal-mcp` または `webmcp` サーバーの起動に失敗した場合は、それぞれのディレクトリ (`third/legal-mcp/js_legal` および `third/webmcp`) でビルドコマンドを実行したことを確認してください。
+- **`legal-mcp`**: `third/legal-mcp/js_legal/build/index.js` が生成されていること、および `third/legal-mcp/config.yaml` が存在することを確認してください。
+- **`webmcp`**: `third/webmcp` で依存関係がインストール済みであり、ブラウザバイナリが同期されていること（Camoufox は `pnpm binary:sync`、`BROWSER_ENGINE=cloakbrowser` 時は `pnpm binary:sync:cloakbrowser`）を確認してください。
 
 ### データベースの権限
 
-`DATABASE_URL` のユーザーがテーブルを作成し、マイグレーションを実行する権限を持っていることを確認してください。
+`DATABASE_URL` のユーザーにテーブル作成およびマイグレーション権限（Prisma テーブルおよび LangGraph チェックポイントテーブル）があることを確認してください。
 
 ## 次のステップ
 

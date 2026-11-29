@@ -59,7 +59,7 @@ ALLOWED_MCP_TOOLS=legal-mcp_search_laws,legal-mcp_get_law_by_id
 ## Testing
 
 ```bash
-npm run test:mcp-filtering
+pnpm exec tsx tests/test_mcp_tool_filtering.ts
 ```
 
 ## Logs

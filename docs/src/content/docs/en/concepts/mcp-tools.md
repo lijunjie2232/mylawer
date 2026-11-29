@@ -1,49 +1,38 @@
 ---
-title: MCP Tool System
-description: Understanding the Model Context Protocol integration in Law Assistant.
+title: MCP & Tools
+description: How Law Assistant integrates Model Context Protocol (MCP) servers.
 ---
 
-Law Assistant uses the **Model Context Protocol (MCP)** to provide the AI agent with external capabilities. By decoupling tools from the main application, we ensure the system remains lightweight and extensible.
+Law Assistant uses the **Model Context Protocol (MCP)** to give the AI agent standardized, decoupled access to external search engines and legal databases.
 
-## Current MCP Servers
+## Bundled MCP Servers
 
-We bundle two primary MCP servers by default:
+On server startup, `src/mcp/mcpInitializer.ts` connects to two bundled MCP servers in parallel over `stdio` (each capped with `--max-old-space-size=256`):
 
-### 1. legal-mcp (Japanese Law Search)
+### 1. `legal-mcp` (Japanese Legal Document Search)
+- **Repository**: [lijunjie2232/legal-mcp](https://github.com/lijunjie2232/legal-mcp)
+- **Runtime used by Law Assistant**: `third/legal-mcp/js_legal/build/index.js` (Node.js/TypeScript implementation; the submodule also includes Python and Rust implementations).
+- **Available Tools** (5):
+  - `legal-mcp_search_laws`: Search Japanese laws via Kuromoji-indexed Elasticsearch with era and law-type filters.
+  - `legal-mcp_get_law_by_id`: Retrieve formatted Markdown text and metadata for a specific law ID.
+  - `legal-mcp_get_raw_json_by_id`: Retrieve full raw JSON data for a law ID.
+  - `legal-mcp_get_cluster_status`: Check Elasticsearch cluster health and document count.
+  - `legal-mcp_get_index_state`: Inspect detailed index statistics (documents, store size, shards, replicas).
 
-repo url: https://github.com/lijunjie2232/legal-mcp
+### 2. `webmcp` (Real-Time Web Search & Page Parsing)
+- **Repository**: [lijunjie2232/webmcp](https://github.com/lijunjie2232/webmcp)
+- **Runtime used by Law Assistant**: `third/webmcp/src/MCPServerWrapper.js` (uses **Camoufox** by default, or **CloakBrowser** via `BROWSER_ENGINE=cloakbrowser`). A native Rust port (`third/webmcp-r`) is also included as a submodule.
+- **Available Tools** (6):
+  - `webmcp_search`: Single-engine web search (`yahoojapan` default, plus `google`, `bing`, `duckduckgo`) with automatic fallback.
+  - `webmcp_search_multiple`: Parallel search across multiple engines.
+  - `webmcp_deep_search`: Multi-engine search combined with concurrent page parsing and URL deduplication.
+  - `webmcp_parse_url`: Extract main text (with Markdown links) or PDF content from a URL.
+  - `webmcp_get_available_engines`: List supported search engines.
+  - `webmcp_set_language`: Set search locale/language (default `ja-JP`).
 
-This server is the core of our legal intelligence. It connects to a specialized search engine (Elasticsearch) containing thousands of Japanese laws and regulations.
+### Built-in Non-MCP Tool
+In addition to MCP tools, `LegalAgent` automatically registers **`read_uploaded_file`** (`src/agents/attachmentTool.ts`), allowing the agent to paginate or keyword-search files uploaded to the current session.
 
+## Tool Filtering
 
-### 2. webmcp (General Web Intelligence)
-
-repo url: https://github.com/lijunjie2232/webmcp
-
-When the legal database doesn't have the answer, or if the user asks about current events/recent news, the assistant uses `webmcp`, auto switched by the LLM.
-
-## How Tools are Loaded
-
-During startup, the `mcpInitializer.ts` service:
-1.  Locates the configured MCP servers in the `third/` directory.
-2.  Connects to them via standard I/O (Node.js child processes).
-3.  Inspects their manifests to see what tools they offer.
-4.  **Filters** these tools based on the `ALLOWED_MCP_TOOLS` environment variable.
-5.  Adapts them into LangChain-compatible tools.
-
-## Why MCP?
-
-- **Security**: MCP servers run in their own processes. You can restrict their permissions (e.g., read-only filesystem).
-- **Interoperability**: You can use any MCP server built by the community (e.g., GitHub, Slack, or Database connectors).
-- **Scalability**: Heavy processing (like complex law parsing) happens in the MCP server process, not the main application event loop.
-
-## Tool Management
-
-You can control which tools are active using the `ALLOWED_MCP_TOOLS` variable in your `.env`:
-
-```bash
-# Allow only law search and web parsing
-ALLOWED_MCP_TOOLS=legal-mcp_search_laws,webmcp_parse_url
-```
-
-See the [Tool Management guide](../../config/tools/) for more details on filtering.
+Control which MCP tools are exposed to the LLM using `ALLOWED_MCP_TOOLS` (comma- or semicolon-separated `serverName_toolName` entries). See [Tool Filtering Configuration](../../config/tools/) for details.

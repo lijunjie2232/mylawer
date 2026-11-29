@@ -112,13 +112,7 @@ To allow all available tools, simply leave the variable empty or commented out:
 You can test the filtering configuration using the provided test script:
 
 ```bash
-npm run test:mcp-filtering
-```
-
-Or run it directly:
-
-```bash
-npx tsx tests/test_mcp_tool_filtering.ts
+pnpm exec tsx tests/test_mcp_tool_filtering.ts
 ```
 
 ## Logging
@@ -141,7 +135,7 @@ Example log output:
 This feature works similarly to the `ALLOW_MODELS` configuration for LLM models. Both use the same separator pattern (`,` or `;`) for consistency.
 
 See also:
-- [ALLOW_MODELS Configuration](./README.md#model-filtering)
+- [LLM & Model Configuration](./src/content/docs/en/config/llm.md)
 
 ## Troubleshooting
 

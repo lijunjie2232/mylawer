@@ -1,46 +1,42 @@
 ---
 title: System Overview
-description: Learn about the architecture and components of Law Assistant.
+description: Understanding the architecture of Law Assistant.
 ---
 
-Law Assistant is a modern, modular application designed to provide intelligent legal consultation. It leverages the latest in AI orchestration and decentralized tool protocols.
+Law Assistant uses a modular, event-driven architecture powered by **LangChain**, **LangGraph**, **PostgreSQL**, and the **Model Context Protocol (MCP)**.
 
-## High-Level Architecture
+## Architectural Layers
 
-The system is composed of four main layers:
+### 1. Interface Layer
+- **Web UI** (`frontend/`): React 19 + Vite + Material UI (MUI) single-page app with real-time SSE streaming, collapsible reasoning/tool trace cards, drag-and-drop file attachments, Stop/Continue/Retry controls, and message queueing.
+- **LINE Bot** (`src/handlers/lineBotHandler.ts`): Express webhook (`/webhook`) with HMAC-SHA256 signature validation, loading indicators, and reply/push fallback.
+- **CLI** (`src/index.ts`): Interactive REPL and one-shot command-line legal query interface.
 
-1.  **Interface Layer**: The React Web UI, CLI, and LINE Bot integrations.
-2.  **Server Layer**: A Node.js/Express server that handles authentication, session management, and routing.
-3.  **Agent Layer**: Powered by **LangChain** and **LangGraph**, this layer manages the conversation flow and decides when to use tools.
-4.  **Tool Layer (MCP)**: Independent **Model Context Protocol** servers that provide specialized capabilities like legal document search and web scraping.
+### 2. Server & Persistence Layer (`src/server.ts`, `src/routes/`, `src/services/`)
+- **Express 5 API**: Handles authentication (JWT + RBAC), chat session CRUD, streaming SSE responses (`/api/legal/query/stream`), raw binary attachment uploads (`/api/attachments/upload`), and OpenAPI Swagger docs (`/docs`).
+- **PostgreSQL + Prisma 7**: Stores users, roles, chat sessions, messages, and append-only durable `SessionEvent` logs (`turn/*`, `step/*`, `user/message`, `assistant/message`, `tool/call`, `tool/result`).
+- **LangGraph Checkpointer (`PostgresMemoryManager`)**: Persists multi-turn LangGraph agent state in PostgreSQL (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`), enabling seamless conversation continuity and interrupted-turn resumption (`continue: true`).
+- **Attachment Store (`src/attachments/`)**: Content-addressed local storage (SHA-256 deduplication, sidecar extracted-text cache) with UTF-8/UTF-16/Shift_JIS/EUC-JP decoding and `pdfjs-dist` embedded-text PDF extraction.
 
-## Key Technologies
+### 3. Agent & Skills Layer (`src/agents/`)
+- **LangChain / LangGraph Agent (`LegalAgent`)**: Combines a static, prompt-cache-friendly system prompt with dynamic domain skills loaded from `skills/` (e.g., `skills/legal-advisor/SKILL.md` for Verify-First legal research).
+- **Middleware Pipeline (`src/agents/hooks.ts`)**:
+  - `runtimeContextMiddleware` (injects `Asia/Tokyo` date and Verify-First reminder without busting the system prompt cache)
+  - `modelRetryMiddleware` & `maxTokensClampMiddleware` (auto-clamps provider token limits on 400 errors)
+  - `toolTimeoutMiddleware` (30s cooperative timeout) & `repeatToolGuardMiddleware`
+  - `toolCallLimitMiddleware` (max 10 tool calls per run)
+  - `summarizationMiddleware` (automatic history summarization beyond 12,000 tokens or 30 messages)
+- **Built-in Attachment Tool (`read_uploaded_file`)**: Session-scoped paginated reader and keyword searcher for large uploaded documents.
+- **Runtime Warmup**: On startup, the server initializes skills, MCP servers, Postgres checkpointer, and the default model agent in parallel to eliminate first-request cold starts.
 
-### LangChain & LangGraph
-The "brain" of the assistant is a LangChain agent. We use LangGraph to manage complex, stateful multi-turn conversations and tool-calling loops. This allows the agent to iteratively search for information, parse it, and refine its answer.
+### 4. MCP Tool Layer (`src/mcp/`, `third/`)
+- **`legal-mcp`** (`third/legal-mcp/js_legal`): Node.js/TypeScript stdio MCP server querying Kuromoji-indexed Japanese laws in Elasticsearch.
+- **`webmcp`** (`third/webmcp`): Node.js stdio MCP server providing multi-engine web search and HTML/PDF page parsing via Camoufox (default) or CloakBrowser.
 
-### Model Context Protocol (MCP)
-Instead of hard-coding tools, Law Assistant uses MCP. This is an open standard that allows the assistant to connect to external "servers" that provide tools. This makes the system highly extensible—you can add new capabilities just by pointing to a new MCP server.
+## Request Data Flow
 
-### Prisma & PostgreSQL
-We use Prisma as our ORM to interact with PostgreSQL. This handles persistent storage for:
-- User accounts and authentication.
-- Detailed chat histories.
-- Administrative configurations.
-
-### React (Vite)
-The modern web frontend is built with React and Vite, providing a fast, responsive chat interface that supports streaming responses and historical context.
-
-## Data Flow
-
-1.  **User Input**: A user sends a question via the Web UI, CLI, or LINE.
-2.  **Authentication**: The Server Layer validates the JWT or LINE signature.
-3.  **Agent Activation**: The Agent Layer receives the question and loads the session history from the database.
-4.  **Tool Execution**: The Agent identifies that it needs legal context and calls a tool on the `legal-mcp` server.
-5.  **LLM Processing**: The results from the tool are sent back to the LLM (GPT-4, Claude, etc.) to formulate a response.
-6.  **Streaming Response**: The response is streamed back to the user in real-time.
-
-## Next Steps
-
-- Dive into the [MCP Tool System](../mcp-tools/).
-- Explore the [API Reference](../../reference/api/).
+1. A user submits a question (and optional staged `attachmentReceiptIds`) via Web UI, CLI, or LINE Bot.
+2. `LegalChatService` admits attachments, creates/loads the session, and resolves the requested model via `ModelManager`.
+3. `LegalAgent` streams LangGraph execution events, invoking `legal-mcp`, `webmcp`, and/or `read_uploaded_file` as needed.
+4. Live deltas (`assistant/delta`, `assistant/reasoning-delta`) stream immediately over SSE while durable events are persisted asynchronously to `SessionEvent` and `Message`.
+5. The final structured Japanese legal response (Conclusion / Legal Basis / Notes / Disclaimer) is delivered and checkpointed in PostgreSQL.

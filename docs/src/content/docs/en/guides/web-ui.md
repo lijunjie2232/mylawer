@@ -1,40 +1,36 @@
 ---
 title: Web UI Guide
-description: How to use the Law Assistant web chat interface.
+description: Using the React + Material UI web interface for legal consultations.
 ---
 
-The Web UI is the primary way for users to interact with Law Assistant. It provides a sleek, modern chat interface with support for multiple sessions and detailed AI responses.
+The Law Assistant Web UI (built with React 19, Vite, and Material UI) provides a full-featured chat workspace with real-time agent tracing, file attachment analysis, and session persistence.
 
-## Getting Started
+## Authentication & Sessions
 
-1.  Start the application and navigate to `http://localhost:3000`.
-2.  Login with your credentials.
-    - Default Admin: `admin@example.com` / `Admin123!@#`
+- **Guest & Authenticated Modes**: You can start chatting immediately or sign up / log in via the sidebar (`POST /api/user/signup`, `POST /api/user/login`).
+- **Session Persistence**: Logged-in users get persistent chat history stored in PostgreSQL (`/api/chat/sessions`), replayed with full reasoning and tool-call timelines via `GET /api/chat/sessions/:sessionId/events`.
+- **Account Management**: Manage your session, toggle Light/Dark mode, log out, or permanently delete your account (`DELETE /api/user/delete`) from the sidebar.
+- *Note*: Admin user-management endpoints (`/api/admin/*`) are available via the REST API and Swagger UI (`/docs`).
 
-## Key Features
+## Chat Workspace Features
 
-### 1. Chat Dashboard
-The main screen features a clean chat area where you can ask legal questions. Responses are streamed character-by-character as the AI processes them.
+### 1. Real-Time SSE Streaming & Agent Trace
+- Responses stream live via `POST /api/legal/query/stream`.
+- Collapsible **Reasoning** blocks and **Tool Call / Result** cards show each `legal-mcp`, `webmcp`, and `read_uploaded_file` step along with duration and status.
+- Use the header's detail toggle (`詳細表示`) and expand/collapse-all buttons to inspect or minimize traces.
+- Each completed turn displays timing, step count, tool call count, and token usage.
 
-### 2. Session Sidebar
-On the left, you'll find your chat history. You can:
-- **Create New Sessions**: Start a fresh conversation.
-- **Switch Sessions**: Go back to previous legal consultations.
-- **Delete Sessions**: Clean up your history.
+### 2. File Attachments (Text & Embedded-Text PDF)
+- Click the attachment button or drag and drop up to 5 files per message (default max 10 MiB each).
+- Supported formats: plain text / structured text (`.txt`, `.md`, `.csv`, `.json`, `.xml`, `.html`, `.yaml`, `.log`, etc. with UTF-8/UTF-16/Shift_JIS/EUC-JP detection) and embedded-text `.pdf` files.
+- Files upload with progress and cancel support to `POST /api/attachments/upload`; large files are summarized inline and searchable on demand by the agent via `read_uploaded_file`.
 
-### 3. Model Selection
-In the chat settings, you can choose which LLM to use for the current session (e.g., GPT-4o, Claude 3.5 Sonnet), provided they are enabled in your configuration.
+### 3. Stop, Continue, Retry & Message Queue
+- **Stop (`Esc` or Stop button)**: Cleanly aborts an in-progress generation.
+- **Continue / Retry**: Interrupted or failed turns offer **Continue** (`continue: true`) to resume from the LangGraph checkpoint or **Retry** (`retry: true`) without duplicating the user message.
+- **Edit & Resend / Copy**: Copy or edit previous user messages to re-submit.
+- **QueueDock**: Submitting a message while the assistant is still streaming queues it for the next turn, with options to edit, remove, or **Send Now** (aborts current stream and sends immediately).
+- **Turn Navigator Rail**: On desktop screens with multiple turns, jump directly to any turn from the right-edge rail.
 
-## Using Tools in the UI
-
-You don't need to manually trigger tools. When you ask a question like *"What does the Labor Contract Act say about dismissal?"*, you will see status indicators in the chat area showing that the agent is "Searching Legal Documents" or "Consulting the Web".
-
-## User Settings
-
-- **Profile**: Change your password and view account details.
-- **Logout**: Securely end your session.
-
-## Troubleshooting
-
-- **Connection Lost**: If the chat stops responding, refresh the page. The system will automatically restore your session history from the database.
-- **Unauthorized**: Your session may have expired. Log in again to obtain a new JWT token.
+### 4. Dynamic Model Switching
+- Select any enabled model from the composer dropdown (populated dynamically from `GET /models`, respecting `ALLOW_MODELS` and `DEFAULT_MODEL`).

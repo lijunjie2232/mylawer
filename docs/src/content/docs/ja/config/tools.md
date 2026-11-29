@@ -1,55 +1,45 @@
 ---
-title: ツール管理
-description: MCP 経由での AI ツールの設定とホワイトリスト化。
+title: ツールフィルタリング
+description: ALLOWED_MCP_TOOLS を用いた AI エージェント向け MCP ツールの制御。
 ---
 
-法律アシスタントでは、AI エージェントが利用できるツールを正確に制御できます。これはツールのホワイトリスト化を通じて管理されます。
+`ALLOWED_MCP_TOOLS` を設定すると、LangChain ツールとして変換・公開する MCP ツールをホワイトリスト制御できます（`src/mcp/mcpToolAdapter.ts`）。不要なツールを除外することでプロンプトのトークン消費を抑え、意図しないツール呼び出しを防ぎます。
 
-## ホワイトリストの原則
+## 書式
 
-デフォルトでは、法律アシスタントは接続された MCP サーバーによって提供されるすべてのツールの読み込みを試みます。しかし、セキュリティ、パフォーマンス、または UI の明確さのために、これらを制限したい場合があります。
-
-### `ALLOWED_MCP_TOOLS`
-
-この環境変数を使用して、許可されるツールを正確に指定します。フォーマットは `serverName_toolName` です。
+`serverName_toolName` 形式で指定し、カンマ（`,`）またはセミコロン（`;`）で区切ります。空または未設定の場合はすべてのツールを許可します。
 
 ```bash
-# 例: 法律検索と基本的なウェブ検索のみを許可
-ALLOWED_MCP_TOOLS=legal-mcp_search_laws,webmcp_search
+ALLOWED_MCP_TOOLS=webmcp_search,webmcp_parse_url,webmcp_get_available_engines,legal-mcp_search_laws
 ```
 
-## 利用可能なツールリファレンス
+## 利用可能な MCP ツール一覧
 
-### legal-mcp (日本の法律)
+### `legal-mcp`（5 ツール）
 
-| ツール識別子 | ユースケース |
+| ツール名 | 説明 |
 | :--- | :--- |
-| `legal-mcp_search_laws` | 法的データベースに対するセマンティック検索。 |
-| `legal-mcp_get_law_by_id` | 特定の条文の全文取得。 |
-| `legal-mcp_get_cluster_status`| 法的検索インデックスの健全性チェック。 |
+| `legal-mcp_search_laws` | Kuromoji インデックスによる日本法令検索 |
+| `legal-mcp_get_law_by_id` | 法令 ID からのフォーマット済み全文・メタデータ取得 |
+| `legal-mcp_get_raw_json_by_id` | 法令 ID からの完全な生 JSON データ取得 |
+| `legal-mcp_get_cluster_status` | Elasticsearch クラスタのヘルスおよび文書数確認 |
+| `legal-mcp_get_index_state` | インデックス詳細統計（文書数・容量・シャード/レプリカ） |
 
-### webmcp (インターネットコンテキスト)
+### `webmcp`（6 ツール）
 
-| ツール識別子 | ユースケース |
+| ツール名 | 説明 |
 | :--- | :--- |
-| `webmcp_search` | 検索エンジンによる標準的なキーワード検索。 |
-| `webmcp_parse_url` | 特定のウェブサイトからのテキスト抽出。 |
-| `webmcp_deep_search` | 多段階の調査とレポート合成。 |
+| `webmcp_search` | 単一エンジン検索（デフォルト `yahoojapan`、自動フォールバック付き） |
+| `webmcp_search_multiple` | 複数エンジンでの並列検索 |
+| `webmcp_deep_search` | 複数エンジン検索 + 並列ページ本文解析 |
+| `webmcp_parse_url` | URL から本文（Markdown リンク保持）または PDF テキストを抽出 |
+| `webmcp_get_available_engines` | 利用可能な検索エンジン一覧を取得 |
+| `webmcp_set_language` | 検索ロケールを設定（デフォルト `ja-JP`） |
 
-## なぜツールをフィルタリングするのか？
+> **補足**: 組み込みの添付ファイル閲覧ツール `read_uploaded_file` は MCP ツールではないため、`ALLOWED_MCP_TOOLS` に関わらずファイル添付時に自動利用されます。
 
-1.  **コスト制御**: 一部のツール (`deep_search` など) は、エージェントが複数のページを分析するため、より多くのトークンを消費する可能性があります。
-2.  **正確性**: エージェントを専門的なツール (`legal-mcp` など) に制限することで、一般的なブログではなく、高品質な法的ソースに集中させることができます。
-3.  **セキュリティ**: 機密性の高いメタデータを公開したり、不正なアクションを許可したりする可能性のあるツールへのアクセスをエージェントから防ぎます。
+## フィルタリングのテスト
 
-## 高度な設定: カスタムツールの追加
-
-新しいツールを追加するには：
-1.  新しい MCP サーバーを `third/` ディレクトリに配置します。
-2.  `src/mcp/mcpInitializer.ts` を更新して、新しいサーバーを含めます。
-3.  新しいツールを `ALLOWED_MCP_TOOLS` ホワイトリストに追加します。
-
-## トラブルシューティング
-
-- **ツールが表示されない**: `ALLOWED_MCP_TOOLS` のスペルを確認してください。正しいサーバープレフィックス (`webmcp_` や `legal-mcp_`) を使用していることを確認してください。
-- **初期化エラー**: サーバーログを確認してください。MCP サーバーの接続に失敗した場合、ホワイトリストの設定に関わらず、そのサーバーのツールは利用できません。
+```bash
+pnpm exec tsx tests/test_mcp_tool_filtering.ts
+```

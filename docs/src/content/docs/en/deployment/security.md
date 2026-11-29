@@ -1,59 +1,36 @@
 ---
-title: Security & Authentication
-description: Protecting your Law Assistant deployment.
+title: Security Best Practices
+description: Authentication, CORS, webhook verification, and attachment safety.
 ---
 
-Security is a top priority for Law Assistant. We implement multiple layers of protection to ensure that your legal data and AI sessions are secure.
+## 1. JWT Authentication & RBAC
 
-## Authentication System
+- **HS256 JWT**: Issued on `/api/user/login` and `/api/admin/login` using `JWT_SECRET` (must be at least 16 characters).
+- **Roles**: `USER` and `ADMIN`. Admin routes (`/api/admin/*`) enforce `authenticateToken` + `authorizeRole('ADMIN')`, and prevent deleting the last remaining admin.
+- **Production Startup Warnings**: When `NODE_ENV=production`, `src/config/environment.ts` logs `[SECURITY]` warnings if `JWT_SECRET` still looks like a placeholder or `DEFAULT_ADMIN_PASSWORD` is still `Admin123!@#`.
 
-Law Assistant uses **JSON Web Tokens (JWT)** for stateless authentication.
+## 2. CORS Configuration
 
-### User Roles
-1.  **User**: Can create sessions, chat with the AI, and manage their own history.
-2.  **Admin**: Can manage all users, view system statistics, and configure global settings.
+Configure allowed origins via the `CORS_ORIGIN` environment variable (comma-separated). In `src/server.ts`:
 
-### Configuration
-Set these in your `.env`:
-- **`JWT_SECRET`**: A strong, unique string used to sign tokens. Never share this.
-- **`JWT_EXPIRES_IN`**: How long a session remains valid (default 24h).
-
-## Initial Admin Setup
-
-The first time you run the application, it creates a default administrator if `INIT_ADMIN=true` is set.
-
-- **Default Email**: `admin@example.com`
-- **Default Password**: `Admin123!@#`
-
-**Action Required**: Immediately change the admin password via the Profile section of the Web UI after your first login.
-
-## CORS & Network Security
-
-### Cross-Origin Resource Sharing (CORS)
-In development, the server allows requests from all origins. In production, you should restrict this to your specific frontend domain.
-
-```typescript
-// CORS 設定
-if (config.app.env === 'development') {
-  this.app.use(cors({ origin: '*' }));
-}
+```ts
+const corsOrigin = config.app.corsOrigin;
+this.app.use(cors(corsOrigin ? { origin: corsOrigin.split(',').map(o => o.trim()) } : {}));
 ```
 
-### LINE Signature Validation
-For the LINE Bot integration, every request from LINE is validated against the `LINE_CHANNEL_SECRET`. This prevents unauthorized parties from triggering the AI or accessing chat data via the webhook endpoint.
+Always set `CORS_ORIGIN` explicitly in production (e.g., `CORS_ORIGIN=https://your-domain.com`).
 
-## Data Encryption
+## 3. LINE Webhook Verification
 
-- **Passwords**: Stored as hashed strings using modern cryptographic algorithms. We never store plain-text passwords.
-- **Tokens**: Sensitive API keys for LLM providers are stored in memory from environment variables and never logged or exposed in the UI.
+`POST /webhook` uses `lineSignatureMiddleware` (`@line/bot-sdk` `validateSignature`) against the raw request body buffer (`req.rawBody`) and `LINE_CHANNEL_SECRET` to reject forged requests.
 
-## Best Practices
+## 4. File Attachment Safety (`src/attachments/`)
 
-1.  **HTTPS**: Always run Law Assistant behind an SSL/TLS proxy (like Nginx or Caddy) in production.
-2.  **Environment Isolation**: Use different `.env` files for development and production.
-3.  **Audit Logs**: Monitor the `LOG_LEVEL=info` output to track logins and administrative actions.
+- Rejects non-`application/octet-stream` uploads (`415`), oversized files (`ATTACHMENT_MAX_FILE_BYTES`, default 10 MiB, `413`), and excess files per message (`ATTACHMENT_MAX_FILES_PER_MESSAGE`, default 5).
+- Blocks known binary extensions/magic bytes and scanned/image-only PDFs (`415`).
+- Sanitizes filenames (`fileLeafName`), stores blobs read-only (`0o400`) under SHA-256 content-addressed paths, and scopes `read_uploaded_file` strictly to files admitted to the active session.
+- Wraps untrusted attachment content in `<attached-file>` tags with prompt-injection defense instructions in the system prompt.
 
-## Next Steps
+## 5. Logging & Secret Masking
 
-- Explore the [API Reference](../../reference/api/).
-- Learn about [LLM Providers](../../config/llm/).
+`src/utils/logger.ts` automatically masks sensitive keys (`api_key`, `token`, `secret`, `password`, `auth`, `url`) and secret-like values (`sk-...`, `eyJ...`, `postgresql://...`) in structured JSON logs. Set `LOG_LEVEL=info` in production to minimize log volume.

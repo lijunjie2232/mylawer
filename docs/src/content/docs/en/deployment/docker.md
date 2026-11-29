@@ -1,67 +1,59 @@
 ---
-title: Docker Deployment
-description: Deploying Law Assistant using Docker and Docker Compose.
+title: Docker & Production Deployment
+description: Deploying Law Assistant with Docker Compose or native Node.js + PostgreSQL.
 ---
 
-We recommend using Docker for deploying Law Assistant in production. This ensures a consistent environment for the Node.js server, PostgreSQL, and all bundled MCP servers.
+Law Assistant supports three deployment topologies depending on your environment.
 
-## Single-Container Strategy
+## 1. All-in-One Docker Demo (`docker-compose-demo.yaml`)
 
-For simplicity, we provide a "batteries-included" Docker setup that runs the application and the database in a unified way (managed by `supervisord` inside the container).
+Uses `Dockerfile_demo` (`postgres:18.4-trixie` + Node.js 24 + `supervisord`) to run PostgreSQL and the Node.js server inside a single container (`las`).
 
-### Using `docker-compose-demo.yaml`
-
-This is the recommended method for most users.
-
-1.  **Clone the Repo**:
-    ```bash
-    git clone https://github.com/lijunjie2232/mylawer.git
-    cd mylawer
-    ```
-
-2.  **Configure Environment**:
-    Open `docker-compose-demo.yaml` and fill in the placeholders:
-    - `LLM_API_KEY`: Your provider key.
-    - `LLM_BASE_URL`: (Optional) Custom endpoint.
-    - `POSTGRES_PASSWORD`: A secure password for the internal DB.
-    - `JWT_SECRET`: A long random string.
-
-3.  **Launch**:
-    ```bash
-    docker-compose -f docker-compose-demo.yaml up -d --build
-    ```
-
-## Persistence
-
-By default, the demo compose file creates a volume for PostgreSQL. This ensures your chat history and user accounts survive container restarts.
-
-```yaml
-# In docker-compose-demo.yaml
-volumes:
-  postgres_data:
-    driver: local
-```
-
-## Advanced Deployment
-
-If you already have a PostgreSQL instance and want to run only the application in Docker:
-
-1.  Modify the `Dockerfile_demo` to remove the postgres installation steps.
-2.  Set `DATABASE_URL` to your external instance.
-3.  Ensure the application container can network-reach the database.
-
-## Troubleshooting
-
-### Logs
-Check the status of all processes (App, Postgres, MCP Servers) inside the container:
 ```bash
-docker logs -f las
+cp .env.example .env
+# Edit .env with LLM_API_KEY, JWT_SECRET, POSTGRES_PASSWORD, etc.
+docker compose -f docker-compose-demo.yaml up -d --build
 ```
 
-### Database Initialization
-On the first run, the container executes `RUN_MIGRATIONS=true` and `INIT_ADMIN=true`. If these fail, check your `DATABASE_URL` and ensure the postgres process has started successfully.
+- Reads variables from `.env` via `${VAR}` interpolation and exposes port `3000`.
+- Runs with `shm_size: "1gb"` for headless browser stability in `webmcp`.
+- **Persistence note**: The `volumes:` section in `docker-compose-demo.yaml` is commented out by default for ephemeral demos. Uncomment `postgres_data` and `postgres_logs` to persist database state across container recreations.
+- **MCP filter note**: `docker-compose-demo.yaml` sets `ALLOWED_MCP_TOOLS` explicitly in the compose file; edit it there if you want a different tool set.
 
-## Next Steps
+## 2. Split App + PostgreSQL (`docker-compose.yaml`)
 
-- Review the [Security & Auth checklist](../../deployment/security/).
-- Explore the [API Reference](../../reference/api/).
+Runs the application (`las-app`, built from `Dockerfile`) and PostgreSQL (`las-sql`) as separate containers on a dedicated bridge network (`las-net`) with persistent volumes (`postgres_data`, `postgres_logs`):
+
+```bash
+docker compose up -d --build
+```
+
+- Mounts `.env.prod` to `/app/.env` and `./third/legal-mcp/config.yaml` into the container.
+- Ensure `DATABASE_URL` in `.env.prod` points to the `sql` service host (e.g., `postgresql://las_user:las_passwd@sql:5432/las?schema=public`) and that `ports` match `PORT`.
+
+## 3. Native Node.js + Tuned Docker PostgreSQL (`postgresql-dev.yml`)
+
+Recommended for low-footprint single-machine production deployments where Node.js 24 and browser caches (`~/.cache/camoufox`) live directly on the host:
+
+```bash
+# 1. Start resource-capped PostgreSQL on 127.0.0.1:15432
+docker compose --env-file .env.prod -f postgresql-dev.yml up -d --wait
+
+# 2. Run migrations and seed admin
+DOTENV_CONFIG_PATH=.env.prod pnpm db:migrate:deploy
+DOTENV_CONFIG_PATH=.env.prod pnpm db:init-admin
+
+# 3. Build and run with bounded V8 heap
+pnpm db:generate && pnpm build && pnpm build:frontend
+DOTENV_CONFIG_PATH=.env.prod node --max-old-space-size=512 --optimize-for-size dist/index.js --server
+```
+
+`postgresql-dev.yml` caps PostgreSQL at `512m` RAM / `1.0` CPU (`shared_buffers=128MB`, `max_connections=40`, `work_mem=4MB`) and binds to `127.0.0.1:15432` only. Pair with a `systemd` user service (`MemoryHigh=768M`, `MemoryMax=1536M`, `CPUQuota=200%`) for automatic restarts.
+
+## Monitoring & Logs
+
+```bash
+docker logs -f las            # All-in-one demo
+docker logs -f las-postgres   # PostgreSQL container
+curl http://localhost:3000/health
+```
