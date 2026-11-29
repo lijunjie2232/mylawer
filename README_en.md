@@ -1,7 +1,7 @@
 # Law Assistant
 [![日本語版](https://img.shields.io/badge/Document-日本語-blue)](./README.md)
 
-An intelligent legal consulting assistant powered by LangChain and the Model Context Protocol (MCP). Specialized in answering Japanese legal questions and providing professional guidance.
+An intelligent Japanese legal consulting assistant powered by LangChain, LangGraph, and the Model Context Protocol (MCP). It combines Verify-First legal document retrieval with real-time web verification to deliver structured, cited guidance.
 
 ## 🚀 Live Demo
 
@@ -9,16 +9,18 @@ An intelligent legal consulting assistant powered by LangChain and the Model Con
 
 ## 🌟 Key Features
 
-- 🤖 **Intelligent Q&A**: Advanced legal reasoning using state-of-the-art LLMs (GPT-4o, Claude 3.5 Sonnet, etc.).
-- 🔍 **Legal Document Search**: Deep retrieval across thousands of Japanese laws and cases via `legal-mcp`.
-- 🌐 **Real-time Web Search**: Access to current news and recent legal amendments using `webmcp`.
-- 📱 **Multi-Interface**: Native support for a modern **Web UI**, **CLI**, and **LINE Bot**.
-- 🛠️ **MCP Architecture**: Highly extensible and secure tool execution environment via Model Context Protocol.
-- 🔐 **Enterprise Ready**: JWT authentication, session management, and role-based access control.
+- 🤖 **Intelligent Q&A & Skill-Driven Agent**: OpenAI / Anthropic-compatible LLM orchestration with retry, tool timeout, repeat-call guard, automatic summarization middleware, and `skills/`-based domain prompts.
+- 🔍 **Legal Document Search (`legal-mcp`)**: Kuromoji-powered Japanese law search and article retrieval backed by Elasticsearch.
+- 🌐 **Real-Time Web Search (`webmcp`)**: Multi-engine web search and HTML/PDF page parsing via Camoufox / CloakBrowser.
+- 📎 **File Attachment Analysis**: Upload text documents (`.txt`, `.md`, `.csv`, `.json`, `.html`, etc.) and embedded-text PDFs (`pdfjs-dist`), with built-in session-scoped `read_uploaded_file` search/pagination.
+- ⚡ **Real-Time SSE Streaming & Durable Event Logs**: Live reasoning, tool execution trace, Stop/Continue/Retry, message queueing, and PostgreSQL-backed LangGraph checkpoints & session events.
+- 📱 **Multi-Interface**: **Web UI** (React + Material UI), **CLI**, and **LINE Bot**.
+- 🔐 **Auth & RBAC**: JWT authentication, persistent chat sessions, role-based access control (`USER` / `ADMIN`), and Admin API.
 
-## 🚀 Quick Start (Docker)
+## 🚀 Quick Start
 
-The fastest way to get started is using Docker Compose.
+### Docker Compose (All-in-One Demo)
+
 ```bash
 git clone https://github.com/lijunjie2232/mylawer.git
 cd mylawer
@@ -26,33 +28,45 @@ git submodule update --init --recursive
 cp .env.example .env
 ```
 
-> Edit .env and set your LLM_API_KEY
+Edit `.env` to set `LLM_API_KEY` (and any other credentials), then start:
 
 ```bash
-docker-compose -f docker-compose-demo.yaml up -d --build
+docker compose -f docker-compose-demo.yaml up -d --build
 ```
 
 Once running, visit [http://localhost:3000](http://localhost:3000).
 - **Default Admin Email**: `admin@example.com`
 - **Default Admin Password**: `Admin123!@#`
 
+### Local Development / Native Run (with Docker PostgreSQL)
+
+```bash
+docker compose -f postgresql-dev.yml up -d --wait
+pnpm install
+pnpm db:generate
+pnpm db:migrate:deploy
+pnpm db:init-admin
+pnpm dev:full
+```
+
 ## 📚 Documentation
 
-For comprehensive guides, please refer to our Starlight-based documentation:
+For comprehensive guides, see the Starlight documentation site:
 
-- **English Docs**: [./docs/src/content/docs/en/index.mdx](./docs/src/content/docs/en/index.mdx) (or the deployed site)
-- **Getting Started**: [Quick Start Guide](/en/getting-started/quickstart/)
-- **Architecture**: [System Overview](/en/concepts/overview/)
-- **Configuration**: [Environment Variables](/en/config/environment/)
+- **English Docs**: [https://lijunjie2232.github.io/mylawer/en/](https://lijunjie2232.github.io/mylawer/en/) (local: [docs/src/content/docs/en/index.mdx](./docs/src/content/docs/en/index.mdx))
+- **Getting Started**: [Quick Start Guide](https://lijunjie2232.github.io/mylawer/en/getting-started/quickstart/)
+- **Architecture**: [System Overview](https://lijunjie2232.github.io/mylawer/en/concepts/overview/)
+- **Configuration**: [Environment Variables](https://lijunjie2232.github.io/mylawer/en/config/environment/)
+- **API Reference**: [API Specification](https://lijunjie2232.github.io/mylawer/en/reference/api/) (interactive Swagger UI available at `/docs` when running)
 
 ## 🛠️ Tech Stack
 
-- **Backend**: Node.js, Express, TypeScript
-- **AI Orchestration**: LangChain, LangGraph
-- **Protocol**: Model Context Protocol (MCP)
-- **Frontend**: React, Vite, Tailwind CSS
-- **Database**: PostgreSQL, Prisma
-- **Deployment**: Docker, supervisord
+- **Backend**: Node.js 24, Express 5, TypeScript, Zod
+- **AI Orchestration**: LangChain, LangGraph, `@langchain/langgraph-checkpoint-postgres`
+- **Protocol & Submodules**: Model Context Protocol (MCP) — [`legal-mcp`](./third/legal-mcp/README_EN.md), [`webmcp`](./third/webmcp/README_en.md), [`webmcp-r`](./third/webmcp-r/README.md)
+- **Frontend**: React 19, Vite, TypeScript, Material UI (MUI)
+- **Database**: PostgreSQL 18, Prisma 7 (`@prisma/adapter-pg`)
+- **Deployment**: Docker Compose, supervisord, systemd
 
 ## 🤝 Contributing
 
@@ -60,7 +74,7 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 
 ## 📄 License
 
-See the [LICENSE](./LICENSE) file for details.
+See the [LICENSE](./LICENSE) file for details (GPL-3.0-only).
 
 ---
 
