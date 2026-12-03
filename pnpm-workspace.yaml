@@ -11,3 +11,4 @@ onlyBuiltDependencies:
   - prisma
   - puppeteer
   - unrs-resolver
+  - better-sqlite3
